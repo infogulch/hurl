@@ -40,6 +40,12 @@ pub fn write_last_body(
     let Some(last_entry) = &hurl_result.entries.last() else {
         return Ok(());
     };
+    if last_entry.streamed
+        && !include_headers
+        && matches!(filename_out, None | Some(Output::Stdout))
+    {
+        return Ok(());
+    }
     let source_info = last_entry.source_info;
     last_entry.write_response(
         filename_out,

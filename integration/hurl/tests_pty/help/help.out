@@ -79,6 +79,14 @@ HTTP options:
           Extra header to include in the request when sending to a proxy
       --resolve <HOST:PORT:ADDR>
           Provide a custom address for a specific HOST and PORT pair
+      --sse
+          Enable Server-Sent Events (SSE) streaming mode
+      --sse-duration <SECONDS>
+          Stop SSE streaming cleanly after SECONDS
+      --sse-stop <EXPR>
+          Stop SSE streaming cleanly when EXPR matches collected events
+      --sse-strict
+          Fail on malformed SSE streams
       --ssl-no-revoke
           (Windows) Tell Hurl to disable certificate revocation checks
       --tls-max <VERSION>

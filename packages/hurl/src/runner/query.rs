@@ -80,6 +80,14 @@ pub fn eval_query(
             query.source_info,
             options.use_jsonpath_coercion,
         ),
+        QueryValue::Sse { expr, .. } => eval_query_sse(
+            last_response,
+            cache,
+            expr,
+            variables,
+            query.source_info,
+            options.use_jsonpath_coercion,
+        ),
         QueryValue::Regex { value, .. } => {
             eval_query_regex(last_response, value, variables, query.source_info)
         }
@@ -281,6 +289,51 @@ fn parse_cache_json<'cache>(
     // Everything is ok, we can put the response in the cache
     cache.set_json(json);
     Ok(cache.json().unwrap())
+}
+
+/// Evaluates a JSONPath expression on the parsed SSE events of the HTTP `response` body.
+fn eval_query_sse(
+    response: &Response,
+    cache: &mut BodyCache,
+    expr: &Template,
+    variables: &VariableSet,
+    query_source_info: SourceInfo,
+    use_coercion: bool,
+) -> QueryResult {
+    let events = match cache.sse() {
+        Some(e) => e,
+        None => parse_cache_sse(response, cache, query_source_info)?,
+    };
+    filter::eval_jsonpath_json(events, expr, variables, use_coercion)
+}
+
+/// Parses this HTTP `response` body as an SSE stream and stores the JSON event array in `cache`.
+fn parse_cache_sse<'cache>(
+    response: &Response,
+    cache: &'cache mut BodyCache,
+    query_source_info: SourceInfo,
+) -> Result<&'cache serde_json::Value, RunnerError> {
+    let bytes = match response.uncompress_body() {
+        Ok(b) => b,
+        Err(e) => {
+            return Err(RunnerError::new(
+                query_source_info,
+                RunnerErrorKind::Http(e),
+                false,
+            ));
+        }
+    };
+    let Ok(events) = crate::http::parse_events_json_utf8(&bytes) else {
+        return Err(RunnerError::new(
+            query_source_info,
+            RunnerErrorKind::Http(HttpError::InvalidDecoding {
+                charset: "UTF-8".to_string(),
+            }),
+            false,
+        ));
+    };
+    cache.set_sse(events);
+    Ok(cache.sse().unwrap())
 }
 
 /// Evaluates a regex query on the HTTP `response` body, given a set of `variables`.

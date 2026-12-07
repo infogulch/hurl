@@ -23,7 +23,7 @@ use hurl_core::types::Index;
 use crate::http;
 use crate::http::{ClientOptions, CurlCmd};
 use crate::util::logger::{Logger, Verbosity};
-use crate::util::term::WriteMode;
+use crate::util::term::{Stdout, WriteMode};
 
 use super::cache::BodyCache;
 use super::error::{RunnerError, RunnerErrorKind};
@@ -46,6 +46,7 @@ pub fn run(
     http_client: &mut http::Client,
     variables: &mut VariableSet,
     runner_options: &RunnerOptions,
+    live_stdout: Option<&mut Stdout>,
     logger: &mut Logger,
 ) -> EntryResult {
     let compressed = runner_options.compressed;
@@ -109,6 +110,29 @@ pub fn run(
         http_client.clear_cookie_storage(logger);
     }
 
+    // Validate SSE options before logging or executing any HTTP request.
+    if runner_options.sse
+        && let Some(expr) = &runner_options.sse_stop
+        && super::options::validate_sse_stop(expr).is_err()
+    {
+        let error = RunnerError::new(
+            source_info,
+            RunnerErrorKind::InvalidOptionValue {
+                name: "sse-stop".to_string(),
+                value: expr.clone(),
+                message: "invalid JSONPath expression".to_string(),
+            },
+            false,
+        );
+        return EntryResult {
+            entry_index,
+            source_info,
+            errors: vec![error],
+            compressed,
+            ..Default::default()
+        };
+    }
+
     let curl_cmd = http_client.curl_command_line(
         &http_request,
         context_dir,
@@ -122,8 +146,13 @@ pub fn run(
     }
 
     // Run the HTTP requests (optionally follow redirection)
-    let calls = match http_client.execute_with_redirect(&http_request, &client_options, logger) {
-        Ok(calls) => calls,
+    let (calls, sse_outcome) = match http_client.execute_with_redirect(
+        &http_request,
+        &client_options,
+        live_stdout,
+        logger,
+    ) {
+        Ok(res) => res,
         Err(http_error) => {
             let start = entry.request.url.source_info.start;
             let end = entry.request.url.source_info.end;
@@ -140,6 +169,8 @@ pub fn run(
             };
         }
     };
+
+    let streamed = sse_outcome.streamed;
 
     // Now, we can compute capture and asserts on the last HTTP request/response chains.
     let responses = calls.iter().map(|c| &c.response).collect::<Vec<_>>();
@@ -177,9 +208,39 @@ pub fn run(
                 transfer_duration,
                 compressed,
                 curl_cmd,
+                streamed,
             };
         }
     };
+
+    // Strict SSE validation (if enabled and response is text/event-stream).
+    if runner_options.sse
+        && runner_options.sse_strict
+        && http::is_event_stream(&http_response.headers)
+    {
+        let validation = http_response
+            .uncompress_body()
+            .map_err(|e| RunnerError::new(source_info, RunnerErrorKind::Http(e), false))
+            .and_then(|bytes| {
+                http::validate_strict(&bytes, !sse_outcome.stopped_early).map_err(|msg| {
+                    RunnerError::new(source_info, RunnerErrorKind::InvalidSse(msg), false)
+                })
+            });
+        if let Err(error) = validation {
+            return EntryResult {
+                entry_index,
+                source_info,
+                calls,
+                captures: vec![],
+                asserts,
+                errors: vec![error],
+                transfer_duration,
+                compressed,
+                curl_cmd,
+                streamed,
+            };
+        }
+    }
 
     let captures = match &entry.response {
         None => vec![],
@@ -203,6 +264,7 @@ pub fn run(
                         transfer_duration,
                         compressed,
                         curl_cmd,
+                        streamed,
                     };
                 }
             }
@@ -244,6 +306,7 @@ pub fn run(
         transfer_duration,
         compressed,
         curl_cmd,
+        streamed,
     }
 }
 
@@ -295,6 +358,9 @@ impl ClientOptions {
             no_proxy: runner_options.no_proxy.clone(),
             insecure: runner_options.insecure,
             resolves: runner_options.resolves.clone(),
+            sse: runner_options.sse,
+            sse_duration: runner_options.sse_duration,
+            sse_stop: runner_options.sse_stop.clone(),
             ssl_no_revoke: runner_options.ssl_no_revoke,
             timeout: runner_options.timeout,
             tls_max: runner_options.tls_max,

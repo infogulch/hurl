@@ -1,0 +1,11 @@
+name: sse_stop
+long: sse-stop
+value: EXPR
+help: Stop SSE streaming cleanly when EXPR matches collected events
+help_heading: HTTP options
+config_file: true
+env_var: HURL_SSE_STOP
+---
+Stop SSE streaming cleanly as soon as the given RFC 9535 JSONPath expression evaluates to a truthy result against the array of SSE events collected so far. Setting this option implicitly enables [`--sse`](#sse).
+
+For example, `$[?@.event == 'done']` stops on a `done` event and `$[4]` stops after 5 events. Each SSE event is represented as an object with `event`, `data`, optional `data_json` (when `data` is valid JSON), optional `id`, and optional `retry`.

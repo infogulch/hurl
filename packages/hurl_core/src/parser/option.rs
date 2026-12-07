@@ -87,6 +87,10 @@ pub fn parse(reader: &mut Reader) -> ParseResult<EntryOption> {
         "retry" => option_retry(reader)?,
         "retry-interval" => option_retry_interval(reader)?,
         "skip" => option_skip(reader)?,
+        "sse" => option_sse(reader)?,
+        "sse-duration" => option_sse_duration(reader)?,
+        "sse-stop" => option_sse_stop(reader)?,
+        "sse-strict" => option_sse_strict(reader)?,
         "tls-max" => option_tls_max(reader)?,
         "tls-min" => option_tls_min(reader)?,
         "unix-socket" => option_unix_socket(reader)?,
@@ -313,6 +317,26 @@ fn option_retry_interval(reader: &mut Reader) -> ParseResult<OptionKind> {
 fn option_skip(reader: &mut Reader) -> ParseResult<OptionKind> {
     let value = non_recover(boolean_option, reader)?;
     Ok(OptionKind::Skip(value))
+}
+
+fn option_sse(reader: &mut Reader) -> ParseResult<OptionKind> {
+    let value = non_recover(boolean_option, reader)?;
+    Ok(OptionKind::Sse(value))
+}
+
+fn option_sse_duration(reader: &mut Reader) -> ParseResult<OptionKind> {
+    let value = non_recover(duration_option, reader)?;
+    Ok(OptionKind::SseDuration(value))
+}
+
+fn option_sse_stop(reader: &mut Reader) -> ParseResult<OptionKind> {
+    let value = choice(&[quoted_template, unquoted_template], reader)?;
+    Ok(OptionKind::SseStop(value))
+}
+
+fn option_sse_strict(reader: &mut Reader) -> ParseResult<OptionKind> {
+    let value = non_recover(boolean_option, reader)?;
+    Ok(OptionKind::SseStrict(value))
 }
 
 fn option_tls_max(reader: &mut Reader) -> ParseResult<OptionKind> {
@@ -871,5 +895,44 @@ mod tests {
                 SourceInfo::new(Pos::new(1, 1), Pos::new(1, 9)),
             ))
         );
+    }
+
+    #[test]
+    fn test_sse_options() {
+        let mut reader = Reader::new("sse: true\n");
+        assert!(matches!(
+            parse(&mut reader).unwrap().kind,
+            OptionKind::Sse(BooleanOption::Literal(true))
+        ));
+
+        let mut reader = Reader::new("sse-duration: 500ms\n");
+        assert!(matches!(
+            parse(&mut reader).unwrap().kind,
+            OptionKind::SseDuration(DurationOption::Literal(_))
+        ));
+
+        let mut reader = Reader::new("sse-stop: \"$[?@.event == 'done']\"\n");
+        match parse(&mut reader).unwrap().kind {
+            OptionKind::SseStop(tpl) => {
+                assert_eq!(tpl.delimiter, Some('"'));
+                assert_eq!(tpl.to_string(), "$[?@.event == 'done']");
+            }
+            other => panic!("unexpected option: {other:?}"),
+        }
+
+        let mut reader = Reader::new("sse-stop: $[?@.event == 'done']\n");
+        match parse(&mut reader).unwrap().kind {
+            OptionKind::SseStop(tpl) => {
+                assert_eq!(tpl.delimiter, None);
+                assert_eq!(tpl.to_string(), "$[?@.event == 'done']");
+            }
+            other => panic!("unexpected option: {other:?}"),
+        }
+
+        let mut reader = Reader::new("sse-strict: true\n");
+        assert!(matches!(
+            parse(&mut reader).unwrap().kind,
+            OptionKind::SseStrict(BooleanOption::Literal(true))
+        ));
     }
 }

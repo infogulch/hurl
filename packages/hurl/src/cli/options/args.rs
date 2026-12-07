@@ -94,6 +94,10 @@ where
         .arg(commands::proxy())
         .arg(commands::proxy_header())
         .arg(commands::resolve())
+        .arg(commands::sse())
+        .arg(commands::sse_duration())
+        .arg(commands::sse_stop())
+        .arg(commands::sse_strict())
         .arg(commands::ssl_no_revoke())
         .arg(commands::tls_max())
         .arg(commands::tls_min())
@@ -248,6 +252,10 @@ fn parse_arg_matches(
     let retry = retry(arg_matches, default_options.retry)?;
     let retry_interval = retry_interval(arg_matches, default_options.retry_interval)?;
     let secrets = secret(arg_matches, default_options.secrets)?;
+    let sse = sse(arg_matches, default_options.sse);
+    let sse_duration = sse_duration(arg_matches, default_options.sse_duration)?;
+    let sse_stop = sse_stop(arg_matches, default_options.sse_stop);
+    let sse_strict = sse_strict(arg_matches, default_options.sse_strict);
     let ssl_no_revoke = ssl_no_revoke(arg_matches, default_options.ssl_no_revoke);
     let tap_file = tap_file(arg_matches, default_options.tap_file);
     let test = test(arg_matches, default_options.test);
@@ -319,6 +327,10 @@ fn parse_arg_matches(
         retry,
         retry_interval,
         secrets,
+        sse,
+        sse_duration,
+        sse_stop,
+        sse_strict,
         ssl_no_revoke,
         tap_file,
         test,
@@ -905,6 +917,40 @@ fn secret(
 
 fn ssl_no_revoke(arg_matches: &ArgMatches, default_value: bool) -> bool {
     if has_flag(arg_matches, "ssl_no_revoke") {
+        true
+    } else {
+        default_value
+    }
+}
+
+fn sse(arg_matches: &ArgMatches, default_value: BoolOpt) -> BoolOpt {
+    if has_flag(arg_matches, "sse")
+        || has_flag(arg_matches, "sse_strict")
+        || get::<String>(arg_matches, "sse_duration").is_some()
+        || get::<String>(arg_matches, "sse_stop").is_some()
+    {
+        BoolOpt::Set(true)
+    } else {
+        default_value
+    }
+}
+
+fn sse_duration(
+    arg_matches: &ArgMatches,
+    default_value: Option<Duration>,
+) -> Result<Option<Duration>, CliOptionsError> {
+    match get::<String>(arg_matches, "sse_duration") {
+        Some(s) => Ok(Some(duration::duration_from_str(&s, DurationUnit::Second)?)),
+        None => Ok(default_value),
+    }
+}
+
+fn sse_stop(arg_matches: &ArgMatches, default_value: Option<String>) -> Option<String> {
+    get::<String>(arg_matches, "sse_stop").or(default_value)
+}
+
+fn sse_strict(arg_matches: &ArgMatches, default_value: bool) -> bool {
+    if has_flag(arg_matches, "sse_strict") {
         true
     } else {
         default_value

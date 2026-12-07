@@ -83,6 +83,10 @@ _hurl() {
     '--retry-interval[Interval in milliseconds before a retry]: :' \
     '*--secret[Define a variable which value is secret]: :' \
     '*--secrets-file[Define a secrets file in which you define your secrets]: :_files' \
+    '--sse[Enable Server-Sent Events (SSE) streaming mode]' \
+    '--sse-duration[Stop SSE streaming cleanly after SECONDS]: :' \
+    '--sse-stop[Stop SSE streaming cleanly when EXPR matches collected events]: :' \
+    '--sse-strict[Fail on malformed SSE streams]' \
     '--ssl-no-revoke[(Windows) Tell Hurl to disable certificate revocation checks]' \
     '--test[Activate test mode (use parallel execution)]' \
     '--tls-max[Set the maximum allowed TLS version]: :' \

@@ -1,0 +1,13 @@
+name: sse_duration
+long: sse-duration
+value: SECONDS
+help: Stop SSE streaming cleanly after SECONDS
+help_heading: HTTP options
+config_file: true
+env_var: HURL_SSE_DURATION
+---
+Stop SSE streaming cleanly after the specified duration and treat the transfer as successful. Setting this option implicitly enables [`--sse`](#sse).
+
+You can specify time units such as `--sse-duration 5s` or `--sse-duration 500ms`. Unitless values default to seconds on the command line, config file, and environment variables, and to milliseconds in `[Options]` sections.
+
+Unlike [`--max-time`](#max-time), reaching this duration ends an active SSE stream without raising a timeout error. On completely idle streams, libcurl checks the duration roughly once per second.

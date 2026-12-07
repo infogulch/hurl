@@ -159,6 +159,10 @@ pub enum QueryValue {
         space0: Whitespace,
         expr: Template,
     },
+    Sse {
+        space0: Whitespace,
+        expr: Template,
+    },
     Regex {
         space0: Whitespace,
         value: RegexValue,
@@ -192,6 +196,7 @@ impl QueryValue {
             QueryValue::Body => "body",
             QueryValue::Xpath { .. } => "xpath",
             QueryValue::Jsonpath { .. } => "jsonpath",
+            QueryValue::Sse { .. } => "sse",
             QueryValue::Regex { .. } => "regex",
             QueryValue::Variable { .. } => "variable",
             QueryValue::Duration => "duration",

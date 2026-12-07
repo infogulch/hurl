@@ -651,6 +651,40 @@ pub fn secrets_file() -> clap::Arg {
         .action(clap::ArgAction::Append)
 }
 
+pub fn sse() -> clap::Arg {
+    clap::Arg::new("sse")
+        .long("sse")
+        .help("Enable Server-Sent Events (SSE) streaming mode")
+        .help_heading("HTTP options")
+        .action(clap::ArgAction::SetTrue)
+}
+
+pub fn sse_duration() -> clap::Arg {
+    clap::Arg::new("sse_duration")
+        .long("sse-duration")
+        .value_name("SECONDS")
+        .help("Stop SSE streaming cleanly after SECONDS")
+        .help_heading("HTTP options")
+        .num_args(1)
+}
+
+pub fn sse_stop() -> clap::Arg {
+    clap::Arg::new("sse_stop")
+        .long("sse-stop")
+        .value_name("EXPR")
+        .help("Stop SSE streaming cleanly when EXPR matches collected events")
+        .help_heading("HTTP options")
+        .num_args(1)
+}
+
+pub fn sse_strict() -> clap::Arg {
+    clap::Arg::new("sse_strict")
+        .long("sse-strict")
+        .help("Fail on malformed SSE streams")
+        .help_heading("HTTP options")
+        .action(clap::ArgAction::SetTrue)
+}
+
 pub fn ssl_no_revoke() -> clap::Arg {
     clap::Arg::new("ssl_no_revoke")
         .long("ssl-no-revoke")

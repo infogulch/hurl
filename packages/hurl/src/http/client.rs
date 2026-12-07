@@ -15,6 +15,7 @@
  * limitations under the License.
  *
  */
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::str;
 use std::str::FromStr;
@@ -30,6 +31,7 @@ use hurl_core::types::Count;
 use crate::runner::Output;
 use crate::util::logger::Logger;
 use crate::util::path::ContextDir;
+use crate::util::term::Stdout;
 
 use super::call::Call;
 use super::certificate::Certificate;
@@ -39,7 +41,8 @@ use super::debug;
 use super::easy_ext;
 use super::error::HttpError;
 use super::header::{
-    ACCEPT_ENCODING, AUTHORIZATION, CONTENT_TYPE, EXPECT, Header, HeaderVec, LOCATION, USER_AGENT,
+    ACCEPT, ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, EXPECT, Header,
+    HeaderVec, LOCATION, USER_AGENT,
 };
 use super::ip::IpAddr;
 use super::options::{ClientOptions, Verbosity};
@@ -50,8 +53,18 @@ use super::request::{
 use super::request_cookie::RequestCookie;
 use super::request_spec::{Body, FileParam, Method, MultipartParam, RequestSpec};
 use super::response::{HttpVersion, Response};
+use super::sse::{self, SseParser};
 use super::timings::Timings;
 use super::url::Url;
+
+/// Outcome flags for an HTTP transfer's SSE handling.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct SseOutcome {
+    /// Whether the final response body was streamed live to stdout.
+    pub streamed: bool,
+    /// Whether an SSE stream stopped early before natural EOF.
+    pub stopped_early: bool,
+}
 
 /// Defines an HTTP client to execute HTTP requests.
 ///
@@ -81,13 +94,15 @@ impl Client {
         }
     }
 
-    /// Executes an HTTP request `request_spec`, optionally follows redirection and returns a list of [`Call`].
+    /// Executes an HTTP request `request_spec`, optionally follows redirection and returns a list of
+    /// [`Call`] along with SSE transfer metadata.
     pub fn execute_with_redirect(
         &mut self,
         request_spec: &RequestSpec,
         options: &ClientOptions,
+        mut live_stdout: Option<&mut Stdout>,
         logger: &mut Logger,
-    ) -> Result<Vec<Call>, HttpError> {
+    ) -> Result<(Vec<Call>, SseOutcome), HttpError> {
         let mut calls = vec![];
 
         let original_url = &request_spec.url;
@@ -107,8 +122,11 @@ impl Client {
         // single list of headers for the 2 responses and Hurl needs to keep every header of every
         // response.
         let mut redirect_count = 0;
+        let mut sse_outcome;
         loop {
-            let call = self.execute(&request_spec, &options, logger)?;
+            let (call, outcome) =
+                self.execute(&request_spec, &options, live_stdout.as_deref_mut(), logger)?;
+            sse_outcome = outcome;
             // If we don't follow redirection, we can early exit here.
             if matches!(options.follow_location, FollowLocation::No) {
                 calls.push(call);
@@ -187,22 +205,28 @@ impl Client {
                 implicit_content_type,
             };
         }
-        Ok(calls)
+        Ok((calls, sse_outcome))
     }
 
     /// Executes an HTTP request `request_spec`, without following redirection and returns a
-    /// pair of [`Call`].
+    /// [`Call`] along with SSE transfer metadata.
     pub fn execute(
         &mut self,
         request_spec: &RequestSpec,
         options: &ClientOptions,
+        mut live_stdout: Option<&mut Stdout>,
         logger: &mut Logger,
-    ) -> Result<Call, HttpError> {
+    ) -> Result<(Call, SseOutcome), HttpError> {
         // The handle can be mutated in this function: to start from a clean state, we reset it
         // prior to everything.
         self.handle.reset();
 
         let (url, method) = self.configure(request_spec, options, logger)?;
+
+        let sse_stop_query = match (options.sse, &options.sse_stop) {
+            (true, Some(expr)) => crate::jsonpath::parse(expr).ok(),
+            _ => None,
+        };
 
         let start = Instant::now();
         let start_dt = Utc::now();
@@ -221,8 +245,25 @@ impl Client {
         // of key-value.
         let mut request_body = Vec::<u8>::new();
         let mut response_body = Vec::<u8>::new();
+        let is_sse_response = Cell::new(false);
+        let is_compressed_response = Cell::new(false);
+        let is_redirect_response = Cell::new(false);
+        let sse_headers_done_at: Cell<Option<Instant>> = Cell::new(None);
+        let stopped_early = Cell::new(false);
+        let compressed_sse_abort = Cell::new(false);
+        let mut stdout_write_error: Option<String> = None;
+        let mut streamed = false;
+        let mut sse_parser = SseParser::new();
+        let mut sse_events_json = serde_json::Value::Array(Vec::new());
 
-        {
+        let sse_duration = options.sse_duration;
+        let has_sse_early_stop =
+            options.sse && (sse_duration.is_some() || sse_stop_query.is_some());
+        if has_sse_early_stop {
+            self.handle.progress(true)?;
+        }
+
+        let perform_res = {
             let mut transfer = self.handle.transfer();
 
             // We use libcurl `CURLOPT_DEBUGFUNCTION to save the requests headers, the response headers
@@ -268,18 +309,52 @@ impl Client {
                         if line.starts_with("HTTP/") {
                             // A new status line indicates start of a new HTTP response.
                             response_headers.clear();
+                            is_sse_response.set(false);
+                            is_compressed_response.set(false);
+                            compressed_sse_abort.set(false);
+                            sse_headers_done_at.set(None);
                             let line = line.trim();
+                            let status_code = line
+                                .split_whitespace()
+                                .nth(1)
+                                .and_then(|s| s.parse::<u16>().ok());
+                            is_redirect_response
+                                .set(status_code.is_some_and(|c| (300..400).contains(&c)));
                             logger.debug_important("Response:");
                             logger.debug("");
                             logger.debug_status_version_in(line);
                             status_lines = Some(line.to_string());
-                        } else {
-                            if line.is_empty() {
-                                logger.debug_header_in_end();
-                            } else if let Some(header) = Header::parse(line) {
-                                logger.debug_header_in(&header.name, &header.value);
-                                response_headers.push(header);
+                        } else if line.is_empty() {
+                            logger.debug_header_in_end();
+                            if is_sse_response.get() && !is_redirect_response.get() {
+                                if is_compressed_response.get() {
+                                    // Hurl decompresses responses post-transfer (Response::uncompress_body),
+                                    // so aborting a compressed SSE stream mid-transfer leaves a truncated
+                                    // gzip/deflate/brotli frame without its trailer. Fail fast rather than
+                                    // hanging until max-time; this can be lifted if Hurl supports streaming
+                                    // decompression in the future.
+                                    if has_sse_early_stop {
+                                        compressed_sse_abort.set(true);
+                                    }
+                                } else {
+                                    sse_headers_done_at.set(Some(Instant::now()));
+                                }
                             }
+                        } else if let Some(header) = Header::parse(line) {
+                            logger.debug_header_in(&header.name, &header.value);
+                            if header.name_eq(CONTENT_TYPE)
+                                && sse::is_event_stream_value(&header.value)
+                            {
+                                is_sse_response.set(true);
+                            } else if header.name_eq(CONTENT_ENCODING)
+                                && header.value.split(',').any(|enc| {
+                                    let enc = enc.trim();
+                                    !enc.is_empty() && !enc.eq_ignore_ascii_case("identity")
+                                })
+                            {
+                                is_compressed_response.set(true);
+                            }
+                            response_headers.push(header);
                         }
                     }
                 }
@@ -305,12 +380,99 @@ impl Client {
                 }
                 _ => {}
             })?;
+            if has_sse_early_stop {
+                transfer.progress_function(|_, _, _, _| {
+                    if compressed_sse_abort.get() {
+                        return false;
+                    }
+                    if let Some(d) = sse_duration
+                        && let Some(started_at) = sse_headers_done_at.get()
+                        && started_at.elapsed() >= d
+                    {
+                        stopped_early.set(true);
+                        false
+                    } else {
+                        true
+                    }
+                })?;
+            }
+
             transfer.write_function(|data| {
-                response_body.extend(data);
-                Ok(data.len())
+                if compressed_sse_abort.get() {
+                    return Ok(0);
+                }
+                if data.is_empty() {
+                    return Ok(0);
+                }
+                if options.sse
+                    && is_sse_response.get()
+                    && !is_compressed_response.get()
+                    && !is_redirect_response.get()
+                {
+                    let sse_start = sse_headers_done_at.get().unwrap_or(start);
+                    if options
+                        .sse_duration
+                        .is_some_and(|d| sse_start.elapsed() >= d)
+                    {
+                        stopped_early.set(true);
+                        return Ok(0);
+                    }
+                    let (consumed, should_stop) = sse_parser.feed(data, |event| {
+                        let stop_matched = if let Some(query) = &sse_stop_query {
+                            if let Some(events) = sse_events_json.as_array_mut() {
+                                events.push(event.to_json());
+                            }
+                            sse::is_stop_match(query, &sse_events_json)
+                        } else {
+                            false
+                        };
+                        let duration_reached = options
+                            .sse_duration
+                            .is_some_and(|d| sse_start.elapsed() >= d);
+                        stop_matched || duration_reached
+                    });
+                    let slice = &data[..consumed];
+                    response_body.extend_from_slice(slice);
+                    if let Some(stdout) = live_stdout.as_deref_mut()
+                        && !slice.is_empty()
+                    {
+                        if let Err(err) = stdout.write_stream(slice) {
+                            if err.kind() == std::io::ErrorKind::BrokenPipe {
+                                streamed = true;
+                                stopped_early.set(true);
+                                return Ok(0);
+                            }
+                            stdout_write_error = Some(err.to_string());
+                            return Ok(0);
+                        }
+                        streamed = true;
+                    }
+                    if should_stop {
+                        stopped_early.set(true);
+                        return Ok(0);
+                    }
+                    Ok(data.len())
+                } else {
+                    response_body.extend(data);
+                    Ok(data.len())
+                }
             })?;
 
-            if let Err(e) = transfer.perform() {
+            transfer.perform()
+        };
+
+        if compressed_sse_abort.get() {
+            return Err(HttpError::UnsupportedCompressedSse);
+        }
+        if let Some(err) = stdout_write_error {
+            return Err(HttpError::StdoutWrite(err));
+        }
+
+        let sse_stopped_early = stopped_early.get();
+        if let Err(e) = perform_res {
+            let expected_abort =
+                sse_stopped_early && (e.is_write_error() || e.is_aborted_by_callback());
+            if !expected_abort {
                 let code = e.code() as i32; // due to windows build
                 let description = match e.extra_description() {
                     None => e.description().to_string(),
@@ -381,11 +543,17 @@ impl Client {
             }
         }
 
-        Ok(Call {
-            request,
-            response,
-            timings,
-        })
+        Ok((
+            Call {
+                request,
+                response,
+                timings,
+            },
+            SseOutcome {
+                streamed,
+                stopped_early: sse_stopped_early,
+            },
+        ))
     }
 
     /// Configure libcurl handle to send a `request_spec`, using `options`.
@@ -614,6 +782,16 @@ impl Client {
         if !headers.contains_key(EXPECT) && options.aws_sigv4.is_none() {
             // We remove default Expect headers added by curl because we want to explicitly manage this header.
             headers_to_remove.push(EXPECT);
+        }
+
+        if options.sse
+            && !headers.contains_key(ACCEPT)
+            && !options
+                .no_headers
+                .iter()
+                .any(|h| h.eq_ignore_ascii_case(ACCEPT))
+        {
+            headers_to_add.push(Header::new(ACCEPT, "text/event-stream"));
         }
 
         if !headers.contains_key(USER_AGENT) {

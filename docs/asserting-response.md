@@ -367,6 +367,7 @@ can extract data from
   - [`rawbytes`](#rawbytes-assert)
   - [`xpath`](#xpath-assert)
   - [`jsonpath`](#jsonpath-assert)
+  - [`sse`](#sse-assert)
   - [`regex`](#regex-assert)
   - [`sha256`](#sha-256-assert)
   - [`md5`](#md5-assert)
@@ -872,6 +873,25 @@ jsonpath "$.fruits[0]" count == 1
 jsonpath "$.fruits[0]" nth 0 == "Apple"
 ```
 
+
+### SSE assert
+
+Evaluate an RFC 9535 JSONPath expression against the parsed Server-Sent Events (SSE) of the HTTP response body.
+
+Each dispatched SSE event is represented as a JSON object with `event` (defaults to `"message"`), `data` (string), optional `data_json` (parsed JSON value when `data` is valid JSON), optional `id`, and optional `retry`.
+
+```hurl
+GET https://example.org/events
+[Options]
+sse: true
+sse-stop: "$[?@.event == 'done']"
+HTTP 200
+[Asserts]
+sse "$" count >= 2
+sse "$[0].data_json.token" == "Hello"
+sse "$[-1].event" == "done"
+sse "$[*].event" includes "done"
+```
 
 ### Regex assert
 

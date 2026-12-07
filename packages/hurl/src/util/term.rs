@@ -59,6 +59,20 @@ impl Stdout {
         }
     }
 
+    /// Writes a streaming chunk directly to standard output and flushes immediately without
+    /// appending an extra newline.
+    pub fn write_stream(&mut self, buf: &[u8]) -> Result<(), io::Error> {
+        match self.mode {
+            WriteMode::Immediate => write_stdout_stream(buf),
+            WriteMode::Buffered => self.buffer.write_all(buf),
+        }
+    }
+
+    /// Returns the write mode of this standard output.
+    pub fn mode(&self) -> WriteMode {
+        self.mode
+    }
+
     /// Returns the buffered standard output.
     pub fn buffer(&self) -> &[u8] {
         &self.buffer
@@ -92,6 +106,24 @@ fn write_stdout(buf: &[u8]) -> Result<(), io::Error> {
         handle.write_all(buf)?;
     }
     Ok(())
+}
+
+#[cfg(target_family = "unix")]
+fn write_stdout_stream(buf: &[u8]) -> Result<(), io::Error> {
+    let mut handle = io::stdout().lock();
+    handle.write_all(buf)?;
+    handle.flush()
+}
+
+#[cfg(target_family = "windows")]
+fn write_stdout_stream(buf: &[u8]) -> Result<(), io::Error> {
+    let mut handle = io::stdout().lock();
+    if io::stdout().is_terminal() {
+        handle.write_all(String::from_utf8_lossy(buf).as_bytes())?;
+    } else {
+        handle.write_all(buf)?;
+    }
+    handle.flush()
 }
 
 /// Indirection for standard error.

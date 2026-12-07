@@ -255,6 +255,12 @@ pub fn run_entries(
             thread::sleep(delay);
         };
 
+        let is_final_repeat = match options.repeat {
+            None => true,
+            Some(Count::Finite(n)) => repeat_count + 1 >= n,
+            Some(Count::Infinite) => false,
+        };
+
         // Loop for executing HTTP run requests, with optional retry. Only "HTTP" errors in options
         // are taken into account for retry (errors while computing entry options and output error
         // are not retried).
@@ -262,6 +268,7 @@ pub fn run_entries(
             entry,
             current,
             last,
+            is_final_repeat,
             content,
             filename,
             &mut http_client,
@@ -316,8 +323,8 @@ pub fn run_entries(
 }
 
 /// Runs an HTTP request and optionally retry it until there are no HTTP errors or the maximum retry
-/// count is reached. Returns a list of [`EntryResult`]. This list contains the results for each retry;
-/// so if there are no retry, this list contains a single entry.
+/// count is reached. Returns a list of [`EntryResult`]. This list contains the results for each
+/// retry; so if there are no retry, this list contains a single entry.
 ///
 /// `current` is the current index of the entry run, `last` is the index of the last entry to be run
 #[allow(clippy::too_many_arguments)]
@@ -325,6 +332,7 @@ fn run_request(
     entry: &Entry,
     current: Index,
     last: Index,
+    is_final_repeat: bool,
     content: &str,
     filename: Option<&Input>,
     http_client: &mut Client,
@@ -338,17 +346,38 @@ fn run_request(
     let mut retry_count = 0;
 
     loop {
-        let mut result = entry::run(entry, current, http_client, variables, options, logger);
-
-        // Check if we need to retry.
-        let has_error = !result.errors.is_empty();
-
         // The retry threshold can only be reached with a finite positive number of retries
         let retry_max_reached = if let Some(Count::Finite(r)) = options.retry {
             retry_count >= r
         } else {
             false
         };
+        let may_retry = options.retry.is_some() && !retry_max_reached;
+
+        let stream_live = options.sse
+            && options.stream_stdout
+            && !may_retry
+            && matches!(stdout.mode(), WriteMode::Immediate)
+            && ((current == last && is_final_repeat && options.output.is_none())
+                || matches!(options.output, Some(Output::Stdout)));
+        let live_stdout = if stream_live {
+            Some(&mut *stdout)
+        } else {
+            None
+        };
+        let mut result = entry::run(
+            entry,
+            current,
+            http_client,
+            variables,
+            options,
+            live_stdout,
+            logger,
+        );
+
+        // Check if we need to retry.
+        let has_error = !result.errors.is_empty();
+
         // If `retry_max_reached` is true, we print now a warning, before displaying any assert
         // error so any potential error is the last thing displayed to the user.
         // If `retry_max_reached` is not true (for instance `retry`is true, or there is no error
@@ -359,7 +388,7 @@ fn run_request(
         }
 
         // The retry does not take into account a possible output Error
-        let retry = options.retry.is_some() && !retry_max_reached && has_error;
+        let retry = may_retry && has_error;
 
         // Response body can be outputted when:
         // 1. --output is overridden on a request level and there is no error,
@@ -372,7 +401,9 @@ fn run_request(
         } else {
             None
         };
-        if let Some(output) = should_output {
+        if let Some(output) = should_output
+            && !(result.streamed && matches!(output, Output::Stdout))
+        {
             write_entry_response(entry, &mut result, output, options, stdout);
         }
 
@@ -383,10 +414,10 @@ fn run_request(
         let has_error = !result.errors.is_empty();
         if has_error {
             // We ensure that errors messages start on newlines if output is write on stdout.
-            if matches!(should_output, Some(Output::Stdout))
+            if (result.streamed || matches!(should_output, Some(Output::Stdout)))
                 && !result.has_response_trailing_newline()
             {
-                stdout.write_all(b"\n").unwrap();
+                let _ = stdout.write_all(b"\n");
             }
             log_errors(&result, content, filename, retry, logger);
         }
@@ -559,6 +590,22 @@ fn get_non_default_options(options: &RunnerOptions) -> Vec<(&'static str, String
             None => "none".to_string(),
         };
         non_default_options.push(("retry", value));
+    }
+
+    if options.sse != default_options.sse {
+        non_default_options.push(("sse", options.sse.to_string()));
+    }
+
+    if let Some(d) = options.sse_duration {
+        non_default_options.push(("sse-duration", format!("{}ms", d.as_millis() as u64)));
+    }
+
+    if let Some(expr) = &options.sse_stop {
+        non_default_options.push(("sse-stop", expr.to_string()));
+    }
+
+    if options.sse_strict != default_options.sse_strict {
+        non_default_options.push(("sse-strict", options.sse_strict.to_string()));
     }
 
     if options.unix_socket != default_options.unix_socket

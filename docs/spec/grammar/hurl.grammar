@@ -156,6 +156,10 @@ option:
   | retry-option
   | retry-interval-option
   | skip-option
+  | sse-option
+  | sse-duration-option
+  | sse-stop-option
+  | sse-strict-option
   | tls-max-option
   | tls-min-option
   | unix-socket-option
@@ -246,6 +250,14 @@ retry-interval-option: "retry-interval" ":" duration-option lt
 
 skip-option: "skip" ":" boolean-option lt
 
+sse-option: "sse" ":" boolean-option lt
+
+sse-duration-option: "sse-duration" ":" duration-option lt
+
+sse-stop-option: "sse-stop" ":" (quoted-string | value-string) lt
+
+sse-strict-option: "sse-strict" ":" boolean-option lt
+
 tls-max-option: "tls-max" ":" tls-version-option lt
 
 tls-min-option: "tls-min" ":" tls-version-option lt
@@ -297,6 +309,7 @@ query:
   | body-query
   | xpath-query
   | jsonpath-query
+  | sse-query
   | regex-query
   | variable-query
   | duration-query
@@ -323,6 +336,8 @@ body-query: "body"
 xpath-query: "xpath" sp quoted-string
 
 jsonpath-query: "jsonpath" sp quoted-string
+
+sse-query: "sse" sp quoted-string
 
 regex-query: "regex" sp (quoted-string | regex)
 

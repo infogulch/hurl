@@ -112,6 +112,7 @@ pub enum RunnerErrorKind {
         message: String,
     },
     InvalidRegex,
+    InvalidSse(String),
     InvalidUrl {
         url: String,
         message: String,
@@ -172,6 +173,7 @@ impl DisplaySourceError for RunnerError {
             RunnerErrorKind::InvalidJson { .. } => "Invalid JSON".to_string(),
             RunnerErrorKind::InvalidOptionValue { .. } => "Invalid option value".to_string(),
             RunnerErrorKind::InvalidRegex => "Invalid regex".to_string(),
+            RunnerErrorKind::InvalidSse(_) => "Invalid SSE".to_string(),
             RunnerErrorKind::InvalidUrl { .. } => "Invalid URL".to_string(),
             RunnerErrorKind::InvalidXPathEval => "Invalid XPath expression".to_string(),
             RunnerErrorKind::NoFilterResult => "Filter error".to_string(),
@@ -319,6 +321,10 @@ impl DisplaySourceError for RunnerError {
             RunnerErrorKind::InvalidRegex => {
                 let message = "regex expression is not valid";
                 let message = error::add_carets(message, self.source_info, content);
+                color_red_multiline_string(&message)
+            }
+            RunnerErrorKind::InvalidSse(reason) => {
+                let message = error::add_carets(reason, self.source_info, content);
                 color_red_multiline_string(&message)
             }
             RunnerErrorKind::InvalidUrl { url, message } => {

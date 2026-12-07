@@ -75,7 +75,12 @@ pub struct RunnerOptionsBuilder {
     retry: Option<Count>,
     retry_interval: Duration,
     skip: bool,
+    sse: bool,
+    sse_duration: Option<Duration>,
+    sse_stop: Option<String>,
+    sse_strict: bool,
     ssl_no_revoke: bool,
+    stream_stdout: bool,
     timeout: Duration,
     tls_max: TlsVersion,
     tls_min: TlsVersion,
@@ -135,7 +140,12 @@ impl Default for RunnerOptionsBuilder {
             retry: None,
             retry_interval: Duration::from_millis(1000),
             skip: false,
+            sse: false,
+            sse_duration: None,
+            sse_stop: None,
+            sse_strict: false,
             ssl_no_revoke: false,
+            stream_stdout: false,
             timeout: Duration::from_secs(300),
             tls_max: TlsVersion::default(),
             tls_min: TlsVersion::default(),
@@ -470,9 +480,48 @@ impl RunnerOptionsBuilder {
         self
     }
 
+    /// Enables Server-Sent Events (SSE) mode.
+    pub fn sse(&mut self, sse: bool) -> &mut Self {
+        self.sse = sse;
+        self
+    }
+
+    /// Stops SSE streaming cleanly after this duration.
+    pub fn sse_duration(&mut self, sse_duration: Option<Duration>) -> &mut Self {
+        self.sse_duration = sse_duration;
+        if sse_duration.is_some() {
+            self.sse = true;
+        }
+        self
+    }
+
+    /// Stops SSE streaming cleanly when this JSONPath evaluates truthy on the events collected so far.
+    pub fn sse_stop(&mut self, sse_stop: Option<String>) -> &mut Self {
+        if sse_stop.is_some() {
+            self.sse = true;
+        }
+        self.sse_stop = sse_stop;
+        self
+    }
+
+    /// Enables strict SSE validation to catch server-side SSE mistakes.
+    pub fn sse_strict(&mut self, sse_strict: bool) -> &mut Self {
+        self.sse_strict = sse_strict;
+        if sse_strict {
+            self.sse = true;
+        }
+        self
+    }
+
     /// Disables certificate revocation checks for SSL backends where such behavior is present.
     pub fn ssl_no_revoke(&mut self, ssl_no_revoke: bool) -> &mut Self {
         self.ssl_no_revoke = ssl_no_revoke;
+        self
+    }
+
+    /// Streams SSE responses directly to stdout when outputting raw response body to stdout.
+    pub fn stream_stdout(&mut self, stream_stdout: bool) -> &mut Self {
+        self.stream_stdout = stream_stdout;
         self
     }
 
@@ -579,7 +628,12 @@ impl RunnerOptionsBuilder {
             retry: self.retry,
             retry_interval: self.retry_interval,
             skip: self.skip,
+            sse: self.sse,
+            sse_duration: self.sse_duration,
+            sse_stop: self.sse_stop.clone(),
+            sse_strict: self.sse_strict,
             ssl_no_revoke: self.ssl_no_revoke,
+            stream_stdout: self.stream_stdout,
             timeout: self.timeout,
             tls_max: self.tls_max,
             tls_min: self.tls_min,
@@ -691,8 +745,18 @@ pub struct RunnerOptions {
     pub(crate) retry_interval: Duration,
     /// Skip the run without executing any request.
     pub(crate) skip: bool,
+    /// Enables Server-Sent Events (SSE) mode.
+    pub(crate) sse: bool,
+    /// Stops SSE streaming cleanly after this duration.
+    pub(crate) sse_duration: Option<Duration>,
+    /// Stops SSE streaming cleanly when this JSONPath evaluates truthy on the collected events.
+    pub(crate) sse_stop: Option<String>,
+    /// Enables strict SSE validation to catch server-side SSE mistakes.
+    pub(crate) sse_strict: bool,
     /// Disables certificate revocation checks for SSL backends where such behavior is present.
     pub(crate) ssl_no_revoke: bool,
+    /// Streams SSE responses directly to stdout when outputting raw response body to stdout.
+    pub(crate) stream_stdout: bool,
     /// Sets maximum time allowed for the transfer.
     pub(crate) timeout: Duration,
     /// Sets met the maximum allowed TLS version.

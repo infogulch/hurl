@@ -382,6 +382,42 @@ This is a cli-only option.
 
 Provide a custom address for a specific host and port pair. Using this, you can make the Hurl requests(s) use a specified address and prevent the otherwise normally resolved address to be used. Consider it a sort of /etc/hosts alternative provided on the command line.
 
+#### --sse {#sse}
+
+Enable Server-Sent Events (SSE) streaming mode.
+
+Adds `Accept: text/event-stream` unless an `Accept` header is already set, parses SSE frames incrementally, and streams raw chunks to standard output as they arrive when outputting to stdout. Incremental early-stop and live streaming require an uncompressed, non-redirect response with `Content-Type: text/event-stream`.
+
+See also [`--sse-duration`](#sse-duration), [`--sse-stop`](#sse-stop), and [`--sse-strict`](#sse-strict).
+
+Environment variables: HURL_SSE
+
+#### --sse-duration <SECONDS> {#sse-duration}
+
+Stop SSE streaming cleanly after the specified duration and treat the transfer as successful. Setting this option implicitly enables [`--sse`](#sse).
+
+You can specify time units such as `--sse-duration 5s` or `--sse-duration 500ms`. Unitless values default to seconds on the command line, config file, and environment variables, and to milliseconds in `[Options]` sections.
+
+Unlike [`--max-time`](#max-time), reaching this duration ends an active SSE stream without raising a timeout error. On completely idle streams, libcurl checks the duration roughly once per second.
+
+Environment variables: HURL_SSE_DURATION
+
+#### --sse-stop <EXPR> {#sse-stop}
+
+Stop SSE streaming cleanly as soon as the given RFC 9535 JSONPath expression evaluates to a truthy result against the array of SSE events collected so far. Setting this option implicitly enables [`--sse`](#sse).
+
+For example, `$[?@.event == 'done']` stops on a `done` event and `$[4]` stops after 5 events. Each SSE event is represented as an object with `event`, `data`, optional `data_json` (when `data` is valid JSON), optional `id`, and optional `retry`.
+
+Environment variables: HURL_SSE_STOP
+
+#### --sse-strict {#sse-strict}
+
+Enable strict SSE validation on `text/event-stream` responses. Setting this option implicitly enables [`--sse`](#sse).
+
+Fails the entry on common server-side SSE bugs that browsers silently ignore: invalid UTF-8, `event:` blocks without a `data:` field, unknown fields or lines missing `:`, invalid `retry:` values, NUL bytes in `id:`, and unterminated trailing events at natural EOF.
+
+Environment variables: HURL_SSE_STRICT
+
 #### --ssl-no-revoke {#ssl-no-revoke}
 
 (Windows) This option tells Hurl to disable certificate revocation checks. WARNING: this option loosens the SSL security, and by using this flag you ask for exactly that.

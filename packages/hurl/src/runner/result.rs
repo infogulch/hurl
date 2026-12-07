@@ -104,6 +104,8 @@ pub struct EntryResult {
     pub compressed: bool,
     /// The debug curl command line from this entry result.
     pub curl_cmd: CurlCmd,
+    /// `true` if the response body was already streamed live to standard output (SSE mode).
+    pub streamed: bool,
 }
 
 impl Default for EntryResult {
@@ -118,6 +120,7 @@ impl Default for EntryResult {
             transfer_duration: Duration::from_millis(0),
             compressed: false,
             curl_cmd: CurlCmd::default(),
+            streamed: false,
         }
     }
 }

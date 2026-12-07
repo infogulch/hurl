@@ -1,0 +1,10 @@
+name: sse_strict
+long: sse-strict
+help: Fail on malformed SSE streams
+help_heading: HTTP options
+config_file: true
+env_var: HURL_SSE_STRICT
+---
+Enable strict SSE validation on `text/event-stream` responses. Setting this option implicitly enables [`--sse`](#sse).
+
+Fails the entry on common server-side SSE bugs that browsers silently ignore: invalid UTF-8, `event:` blocks without a `data:` field, unknown fields or lines missing `:`, invalid `retry:` values, NUL bytes in `id:`, and unterminated trailing events at natural EOF.

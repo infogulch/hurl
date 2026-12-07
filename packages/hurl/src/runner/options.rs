@@ -38,6 +38,16 @@ use super::template::eval_template;
 use super::value::Value;
 use super::variable::VariableSet;
 
+/// Validates an SSE stop JSONPath expression.
+pub fn validate_sse_stop(expr: &str) -> Result<(), String> {
+    if expr.is_empty() || crate::jsonpath::parse(expr).is_err() {
+        return Err(format!(
+            "Invalid JSONPath expression <{expr}> for --sse-stop"
+        ));
+    }
+    Ok(())
+}
+
 /// Returns a new [`RunnerOptions`] based on the `entry` optional Options section
 /// and a default `runner_options`.
 /// The [`variables`] can also be updated if `variable` keys are present in the section.
@@ -61,6 +71,9 @@ pub fn get_entry_options(
 
     logger.debug("");
     logger.debug_important("Entry options:");
+
+    let mut explicit_sse: Option<bool> = None;
+    let mut implied_sse = false;
 
     for option in entry.request.options() {
         match &option.kind {
@@ -301,6 +314,41 @@ pub fn get_entry_options(
                 let value = eval_boolean_option(value, variables)?;
                 entry_options.skip = value;
             }
+            OptionKind::Sse(value) => {
+                explicit_sse = Some(eval_boolean_option(value, variables)?);
+            }
+            OptionKind::SseDuration(value) => {
+                entry_options.sse_duration = Some(eval_duration_option(
+                    value,
+                    variables,
+                    DurationUnit::MilliSecond,
+                )?);
+                implied_sse = true;
+            }
+            OptionKind::SseStop(value) => {
+                let source_info = value.source_info;
+                let expr = eval_template(value, variables)?;
+                if validate_sse_stop(&expr).is_err() {
+                    return Err(RunnerError::new(
+                        source_info,
+                        RunnerErrorKind::InvalidOptionValue {
+                            name: "sse-stop".to_string(),
+                            value: expr,
+                            message: "invalid JSONPath expression".to_string(),
+                        },
+                        false,
+                    ));
+                }
+                entry_options.sse_stop = Some(expr);
+                implied_sse = true;
+            }
+            OptionKind::SseStrict(value) => {
+                let value = eval_boolean_option(value, variables)?;
+                entry_options.sse_strict = value;
+                if value {
+                    implied_sse = true;
+                }
+            }
             OptionKind::TlsMax(value) => {
                 let source_info = value.source_info;
                 let value = eval_template(value, variables)?;
@@ -357,6 +405,18 @@ pub fn get_entry_options(
             }
         }
         logger.debug(&option.kind.to_string());
+    }
+
+    match explicit_sse {
+        Some(false) => {
+            entry_options.sse = false;
+            entry_options.sse_duration = None;
+            entry_options.sse_stop = None;
+            entry_options.sse_strict = false;
+        }
+        Some(true) => entry_options.sse = true,
+        None if implied_sse => entry_options.sse = true,
+        None => {}
     }
 
     Ok(entry_options)

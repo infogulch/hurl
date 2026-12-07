@@ -23,6 +23,7 @@ mod ast;
 mod eval;
 mod parser;
 
+pub(crate) use ast::JsonPathQuery;
 pub use parser::parse;
 
 #[cfg(test)]

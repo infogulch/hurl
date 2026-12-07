@@ -28,6 +28,8 @@ pub use self::hurl_file::run;
 #[doc(hidden)]
 pub use self::hurl_file::run_entries;
 pub use self::number::Number;
+#[doc(hidden)]
+pub use self::options::validate_sse_stop;
 pub use self::output::Output;
 pub use self::result::{AssertResult, CaptureResult, EntryResult, HurlResult};
 pub use self::runner_options::{RunnerOptions, RunnerOptionsBuilder};

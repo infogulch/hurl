@@ -153,6 +153,10 @@ fn parse_option(reader: &mut Reader, options: &mut CliOptions) -> Result<(), Con
         "retry" => parse_option_retry(reader, options),
         "retry-interval" => parse_option_retry_interval(reader, options),
         "secret" => parse_option_secret(reader, options),
+        "sse" => parse_option_sse(reader, options),
+        "sse-duration" => parse_option_sse_duration(reader, options),
+        "sse-stop" => parse_option_sse_stop(reader, options, option_pos),
+        "sse-strict" => parse_option_sse_strict(reader, options),
         "test" => parse_option_test(reader, options),
         "tls-max" => parse_option_tls_max(reader, options),
         "tls-min" => parse_option_tls_min(reader, options),
@@ -596,6 +600,53 @@ fn parse_option_secret(
         .map_err(|e| ConfigFileError::new(value_pos, &e.to_string()))?;
     secret::add_secret(&mut options.secrets, name, value)
         .map_err(|e| ConfigFileError::new(value_pos, &e.to_string()))?;
+    Ok(())
+}
+
+fn parse_option_sse(reader: &mut Reader, options: &mut CliOptions) -> Result<(), ConfigFileError> {
+    expect_no_value(reader)?;
+    options.sse = BoolOpt::Set(true);
+    Ok(())
+}
+
+fn parse_option_sse_duration(
+    reader: &mut Reader,
+    options: &mut CliOptions,
+) -> Result<(), ConfigFileError> {
+    parse_value_separator(reader)?;
+    let value_pos = reader.cursor().pos;
+    let value = parse_value(reader)?;
+    options.sse_duration = Some(
+        duration::duration_from_str(&value, DurationUnit::Second).map_err(|_| {
+            ConfigFileError::new(value_pos, "Option --sse-duration has an invalid duration")
+        })?,
+    );
+    Ok(())
+}
+
+fn parse_option_sse_stop(
+    reader: &mut Reader,
+    options: &mut CliOptions,
+    option_pos: Pos,
+) -> Result<(), ConfigFileError> {
+    parse_value_separator(reader)?;
+    let value = parse_value(reader)?;
+    if value.is_empty() {
+        return Err(ConfigFileError::new(
+            option_pos,
+            "Option --sse-stop requires a value",
+        ));
+    }
+    options.sse_stop = Some(value);
+    Ok(())
+}
+
+fn parse_option_sse_strict(
+    reader: &mut Reader,
+    options: &mut CliOptions,
+) -> Result<(), ConfigFileError> {
+    expect_no_value(reader)?;
+    options.sse_strict = true;
     Ok(())
 }
 
@@ -1326,5 +1377,26 @@ mod tests {
         let content = "--user-agent=\"Mozilla/5.0 A\" --verbose\n";
         let err = parse_config(content, CliOptions::default()).unwrap_err();
         assert_eq!(err.message, "characters after the closing quote");
+    }
+
+    #[test]
+    fn test_parse_sse_options() {
+        let content = "\
+--sse
+--sse-duration=250ms
+--sse-stop=\"$[?@.event == 'done']\"
+--sse-strict
+";
+        let options = parse_config(content, CliOptions::default()).unwrap();
+        assert_eq!(options.sse, BoolOpt::Set(true));
+        assert_eq!(
+            options.sse_duration,
+            Some(std::time::Duration::from_millis(250))
+        );
+        assert_eq!(options.sse_stop.as_deref(), Some("$[?@.event == 'done']"));
+        assert!(options.sse_strict);
+
+        let err = parse_config("--sse-duration=abc\n", CliOptions::default()).unwrap_err();
+        assert_eq!(err.message, "Option --sse-duration has an invalid duration");
     }
 }

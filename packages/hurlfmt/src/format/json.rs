@@ -351,6 +351,10 @@ impl ToJson for EntryOption {
             OptionKind::Retry(value) => value.to_json(),
             OptionKind::RetryInterval(value) => value.to_json(),
             OptionKind::Skip(value) => value.to_json(),
+            OptionKind::Sse(value) => value.to_json(),
+            OptionKind::SseDuration(value) => value.to_json(),
+            OptionKind::SseStop(value) => JValue::String(value.to_string()),
+            OptionKind::SseStrict(value) => value.to_json(),
             OptionKind::TlsMax(value) => JValue::String(value.to_string()),
             OptionKind::TlsMin(value) => JValue::String(value.to_string()),
             OptionKind::UnixSocket(value) => JValue::String(value.to_string()),
@@ -476,7 +480,7 @@ fn query_value_attributes(query_value: &QueryValue) -> Vec<(String, JValue)> {
     attributes.push(("type".to_string(), att_type));
 
     match query_value {
-        QueryValue::Jsonpath { expr, .. } => {
+        QueryValue::Jsonpath { expr, .. } | QueryValue::Sse { expr, .. } => {
             attributes.push(("expr".to_string(), JValue::String(expr.to_string())));
         }
         QueryValue::Header { name, .. } => {

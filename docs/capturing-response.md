@@ -65,6 +65,7 @@ A query can extract data from
   - [`rawbytes`](#bytes-capture)
   - [`xpath`](#xpath-capture)
   - [`jsonpath`](#jsonpath-capture)
+  - [`sse`](#sse-capture)
   - [`regex`](#regex-capture)
   - [`sha256`](#sha-256-capture)
   - [`md5`](#md5-capture)
@@ -335,6 +336,24 @@ HTTP 200
 an_apple_list: jsonpath "$.fruits[0]"
 # We can still get our element
 an_apple: jsonpath "$.fruits[0]" nth 0
+```
+
+
+### SSE capture
+
+Evaluate an RFC 9535 JSONPath expression against the parsed Server-Sent Events (SSE) of the HTTP response body.
+
+Each event is represented as an object with `event`, `data`, optional `data_json` (when `data` is valid JSON), optional `id`, and optional `retry`.
+
+```hurl
+GET https://example.org/events
+[Options]
+sse: true
+sse-stop: "$[?@.event == 'done']"
+HTTP 200
+[Captures]
+last_id: sse "$[-1].id"
+first_token: sse "$[0].data_json.token"
 ```
 
 

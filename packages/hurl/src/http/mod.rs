@@ -26,7 +26,8 @@ pub use self::cookie_store::{Cookie, CookieStore};
 pub use self::curl_cmd::CurlCmd;
 pub(crate) use self::error::HttpError;
 pub use self::header::{
-    ACCEPT_ENCODING, AUTHORIZATION, CONTENT_TYPE, COOKIE, EXPECT, Header, HeaderVec, USER_AGENT,
+    ACCEPT, ACCEPT_ENCODING, AUTHORIZATION, CONTENT_TYPE, COOKIE, EXPECT, Header, HeaderVec,
+    USER_AGENT,
 };
 pub(crate) use self::options::{ClientOptions, Verbosity};
 pub(crate) use self::param::Param;
@@ -38,6 +39,7 @@ pub use self::request_cookie::RequestCookie;
 pub(crate) use self::request_spec::{Body, FileParam, Method, MultipartParam, RequestSpec};
 pub use self::response::{HttpVersion, Response};
 pub use self::response_cookie::{CookieAttribute, ResponseCookie};
+pub(crate) use self::sse::{is_event_stream, parse_events_json_utf8, validate_strict};
 pub use self::timings::Timings;
 pub use self::url::{Url, UrlError};
 pub use self::version::libcurl_version_info;
@@ -63,6 +65,7 @@ mod response;
 mod response_cookie;
 mod response_debug;
 mod response_decoding;
+mod sse;
 mod timings;
 mod timings_debug;
 mod url;

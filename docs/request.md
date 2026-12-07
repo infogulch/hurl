@@ -241,6 +241,10 @@ resolve: foo.com:8000:127.0.0.1 # custom address by hosts
 retry: 10                       # number of retry if HTTP/asserts errors
 retry-interval: 500ms           # interval between retry
 skip: false                     # skip this request
+sse: true                       # enable Server-Sent Events (SSE) streaming mode
+sse-duration: 5s                # stop SSE stream cleanly after duration
+sse-stop: "$[?@.event=='done']" # stop SSE stream cleanly when JSONPath matches
+sse-strict: true                # fail on malformed SSE streams
 tls-max: 1.2                    # maximum TLS version
 tls-min: 1.0                    # minimum TLS version
 unix-socket: sock               # use Unix socket for transfer

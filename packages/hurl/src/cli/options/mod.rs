@@ -120,6 +120,10 @@ pub struct CliOptions {
     pub retry: Option<Count>,
     pub retry_interval: Duration,
     pub secrets: HashMap<String, String>,
+    pub sse: BoolOpt,
+    pub sse_duration: Option<Duration>,
+    pub sse_stop: Option<String>,
+    pub sse_strict: bool,
     pub ssl_no_revoke: bool,
     pub tap_file: Option<PathBuf>,
     pub test: bool,
@@ -358,6 +362,12 @@ fn resolve_implicit(context: &RunContext, default_options: CliOptions) -> CliOpt
     if let BoolOpt::Auto = options.color_stderr {
         options.color_stderr = BoolOpt::Set(context.is_stderr_term());
     }
+    // Setting any SSE sub-option implicitly enables SSE mode unless explicitly disabled.
+    if let BoolOpt::Auto = options.sse {
+        let implied =
+            options.sse_duration.is_some() || options.sse_stop.is_some() || options.sse_strict;
+        options.sse = BoolOpt::Set(implied);
+    }
 
     options
 }
@@ -433,6 +443,10 @@ impl Default for CliOptions {
             retry: None,
             retry_interval: Duration::from_millis(1000),
             secrets: HashMap::new(),
+            sse: BoolOpt::Auto,
+            sse_duration: None,
+            sse_stop: None,
+            sse_strict: false,
             ssl_no_revoke: false,
             tap_file: None,
             test: false,
@@ -567,7 +581,28 @@ impl CliOptions {
         let resolves = self.resolves.clone();
         let retry = self.retry;
         let retry_interval = self.retry_interval;
+        let (sse, sse_duration, sse_stop, sse_strict) = if self.sse == BoolOpt::Set(false) {
+            (false, None, None, false)
+        } else {
+            let sse = self.sse.unwrap_or(
+                self.sse_duration.is_some() || self.sse_stop.is_some() || self.sse_strict,
+            );
+            (
+                sse,
+                self.sse_duration,
+                self.sse_stop.clone(),
+                self.sse_strict,
+            )
+        };
+        if let Some(expr) = &sse_stop
+            && let Err(msg) = hurl::runner::validate_sse_stop(expr)
+        {
+            return Err(CliError::InvalidOption(msg));
+        }
         let ssl_no_revoke = self.ssl_no_revoke;
+        let stream_stdout = matches!(self.output_type, OutputType::ResponseBody)
+            && !self.include
+            && matches!(self.output, None | Some(Output::Stdout));
         let negotiate = self.negotiate;
         let ntlm = self.ntlm;
         let timeout = self.timeout;
@@ -629,7 +664,12 @@ impl CliOptions {
             .resolves(&resolves)
             .retry(retry)
             .retry_interval(retry_interval)
+            .sse(sse)
+            .sse_duration(sse_duration)
+            .sse_stop(sse_stop)
+            .sse_strict(sse_strict)
             .ssl_no_revoke(ssl_no_revoke)
+            .stream_stdout(stream_stdout)
             .timeout(timeout)
             .tls_max(tls_max)
             .tls_min(tls_min)
@@ -999,5 +1039,36 @@ mod tests {
 
         let opts = options::parse(args, &ctx, &env_vars).unwrap();
         assert_eq!(opts.tls_min, Some(TlsVersion::Tls12));
+    }
+
+    #[test]
+    fn sse_cli_overrides_env_false() {
+        let file = tmp_hurl_file("sse_precedence.hurl");
+        let home = tmp_hurl_config("sse_precedence_home", "--sse-strict\n");
+
+        // 1. HURL_SSE=false overrides config --sse-strict.
+        let env_vars = EnvVars::new(HashMap::from([
+            ("HOME".to_string(), home.clone()),
+            ("HURL_SSE".to_string(), "false".to_string()),
+        ]));
+        let ctx = RunContext::new(&env_vars, true, true, true);
+        let opts = options::parse(args_from(&["hurl", &file]), &ctx, &env_vars).unwrap();
+        assert!(!opts.sse.get());
+
+        // 2. CLI --sse-stop overrides HURL_SSE=false.
+        let opts = options::parse(
+            args_from(&["hurl", "--sse-stop", "$[1]", &file]),
+            &ctx,
+            &env_vars,
+        )
+        .unwrap();
+        assert!(opts.sse.get());
+        assert_eq!(opts.sse_stop.as_deref(), Some("$[1]"));
+
+        // 3. CLI --sse-strict overrides HURL_SSE=false.
+        let opts =
+            options::parse(args_from(&["hurl", "--sse-strict", &file]), &ctx, &env_vars).unwrap();
+        assert!(opts.sse.get());
+        assert!(opts.sse_strict);
     }
 }

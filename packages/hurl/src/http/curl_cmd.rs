@@ -24,7 +24,7 @@ use crate::util::redacted::Redact;
 use hurl_core::types::Count;
 
 use super::cookie_store::CookieStore;
-use super::header::{CONTENT_TYPE, Header, HeaderVec};
+use super::header::{ACCEPT, CONTENT_TYPE, Header, HeaderVec};
 use super::options::ClientOptions;
 use super::param::Param;
 use super::request::{CredentialForwarding, FollowLocation, IpResolve, RequestedHttpVersion};
@@ -107,6 +107,15 @@ impl CurlCmd {
 
         // We need to filter added headers that have been explicitly removed by user
         headers.retain(|h| !options.no_headers.iter().any(|name| h.name_eq(name)));
+        if options.sse
+            && !headers.contains_key(ACCEPT)
+            && !options
+                .no_headers
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(ACCEPT))
+        {
+            headers.push(Header::new(ACCEPT, "text/event-stream"));
+        }
         let mut params = headers_params(
             &headers,
             request_spec.implicit_content_type.as_deref(),
@@ -592,6 +601,9 @@ impl ClientOptions {
             args.push(Arg::plain("--resolve"));
             args.push(Arg::plain(resolve));
         }
+        if self.sse {
+            args.push(Arg::plain("--no-buffer"));
+        }
         if self.ssl_no_revoke {
             args.push(Arg::plain("--ssl-no-revoke"));
         }
@@ -798,6 +810,9 @@ mod tests {
                 "foo.com:80:192.168.0.1".to_string(),
                 "bar.com:443:127.0.0.1".to_string(),
             ],
+            sse: false,
+            sse_duration: None,
+            sse_stop: None,
             ssl_no_revoke: false,
             timeout: Duration::from_secs(10),
             tls_max: TlsVersion::Tls12,
@@ -1375,6 +1390,27 @@ mod tests {
         assert_eq!(
             cmd.to_redacted_string(secrets),
             "curl --cookie $'cookie1=value\\'with\\'quotes' 'http://localhost:8000/hello'"
+        );
+    }
+
+    #[test]
+    fn sse_request() {
+        let secrets: &[&str] = &[];
+        let request = RequestSpec {
+            method: Method("GET".to_string()),
+            url: Url::from_str("http://localhost:8000/events").unwrap(),
+            ..Default::default()
+        };
+        let context_dir = ContextDir::default();
+        let cookie_store = CookieStore::new();
+        let options = ClientOptions {
+            sse: true,
+            ..Default::default()
+        };
+        let cmd = CurlCmd::new(&request, &cookie_store, &context_dir, None, &options);
+        assert_eq!(
+            cmd.to_redacted_string(secrets),
+            "curl --header 'Accept: text/event-stream' --no-buffer 'http://localhost:8000/events'"
         );
     }
 }

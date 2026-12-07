@@ -409,6 +409,10 @@ pub fn walk_entry_option<V: Visitor>(visitor: &mut V, option: &EntryOption) {
         OptionKind::Retry(value) => visitor.visit_count_option(value),
         OptionKind::RetryInterval(value) => visitor.visit_duration_option(value),
         OptionKind::Skip(value) => visitor.visit_bool_option(value),
+        OptionKind::Sse(value) => visitor.visit_bool_option(value),
+        OptionKind::SseDuration(value) => visitor.visit_duration_option(value),
+        OptionKind::SseStop(value) => visitor.visit_template(value),
+        OptionKind::SseStrict(value) => visitor.visit_bool_option(value),
         OptionKind::TlsMax(value) => visitor.visit_template(value),
         OptionKind::TlsMin(value) => visitor.visit_template(value),
         OptionKind::UnixSocket(value) => visitor.visit_filename(value),
@@ -623,6 +627,10 @@ pub fn walk_query<V: Visitor>(visitor: &mut V, query: &Query) {
             visitor.visit_template(expr);
         }
         QueryValue::Jsonpath { space0, expr } => {
+            visitor.visit_whitespace(space0);
+            visitor.visit_template(expr);
+        }
+        QueryValue::Sse { space0, expr } => {
             visitor.visit_whitespace(space0);
             visitor.visit_template(expr);
         }

@@ -46,6 +46,7 @@ fn query_value(reader: &mut Reader) -> ParseResult<QueryValue> {
             body_query,
             xpath_query,
             jsonpath_query,
+            sse_query,
             regex_query,
             variable_query,
             duration_query,
@@ -132,6 +133,13 @@ fn jsonpath_query(reader: &mut Reader) -> ParseResult<QueryValue> {
     //    };
 
     Ok(QueryValue::Jsonpath { space0, expr })
+}
+
+fn sse_query(reader: &mut Reader) -> ParseResult<QueryValue> {
+    try_literal("sse", reader)?;
+    let space0 = one_or_more_spaces(reader)?;
+    let expr = quoted_template(reader).map_err(|e| e.to_non_recoverable())?;
+    Ok(QueryValue::Sse { space0, expr })
 }
 
 fn regex_query(reader: &mut Reader) -> ParseResult<QueryValue> {
@@ -462,6 +470,31 @@ mod tests {
             Query {
                 source_info: SourceInfo::new(Pos::new(1, 1), Pos::new(1, 9)),
                 value: QueryValue::RawBytes,
+            }
+        );
+    }
+
+    #[test]
+    fn test_sse_query() {
+        let mut reader = Reader::new("sse \"$[0].data\"");
+        assert_eq!(
+            query(&mut reader).unwrap(),
+            Query {
+                source_info: SourceInfo::new(Pos::new(1, 1), Pos::new(1, 16)),
+                value: QueryValue::Sse {
+                    space0: Whitespace {
+                        value: " ".to_string(),
+                        source_info: SourceInfo::new(Pos::new(1, 4), Pos::new(1, 5)),
+                    },
+                    expr: Template::new(
+                        Some('"'),
+                        vec![TemplateElement::String {
+                            value: "$[0].data".to_string(),
+                            source: "$[0].data".to_source(),
+                        }],
+                        SourceInfo::new(Pos::new(1, 5), Pos::new(1, 16)),
+                    ),
+                },
             }
         );
     }

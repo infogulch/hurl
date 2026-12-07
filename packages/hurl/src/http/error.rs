@@ -39,10 +39,12 @@ pub enum HttpError {
         minimum_version: String,
     },
     NoPrimaryIp,
+    StdoutWrite(String),
     TooManyRedirect,
     UnsupportedContentEncoding {
         description: String,
     },
+    UnsupportedCompressedSse,
     UnsupportedHttpVersion(RequestedHttpVersion),
     /// Request URL is invalid (URL and reason)
     InvalidUrl(String, String),
@@ -81,8 +83,10 @@ impl HttpError {
             HttpError::Libcurl { .. } => "HTTP connection".to_string(),
             HttpError::LibcurlUnknownOption { .. } => "HTTP connection".to_string(),
             HttpError::NoPrimaryIp => "HTTP connection".to_string(),
+            HttpError::StdoutWrite(_) => "Output error".to_string(),
             HttpError::TooManyRedirect => "HTTP connection".to_string(),
             HttpError::UnsupportedContentEncoding { .. } => "Decompression error".to_string(),
+            HttpError::UnsupportedCompressedSse => "Decompression error".to_string(),
             HttpError::UnsupportedHttpVersion(_) => "Unsupported HTTP version".to_string(),
         }
     }
@@ -114,12 +118,16 @@ impl HttpError {
                 minimum_version,
             } => format!("Option {option} requires libcurl version {minimum_version} or higher"),
             HttpError::NoPrimaryIp => "No primary IP found in response".to_string(),
+            HttpError::StdoutWrite(err) => format!("failed to write to stdout ({err})"),
             HttpError::TooManyRedirect => "too many redirect".to_string(),
             HttpError::UnsupportedHttpVersion(version) => {
                 format!("{version} is not supported, check --version").to_string()
             }
             HttpError::UnsupportedContentEncoding { description } => {
                 format!("compression {description} is not supported").to_string()
+            }
+            HttpError::UnsupportedCompressedSse => {
+                "compressed SSE streams are not supported with sse-stop or sse-duration".to_string()
             }
         }
     }

@@ -503,6 +503,12 @@ impl Lint for OptionKind {
                 lint_duration_option(value, DurationUnit::MilliSecond)
             }
             OptionKind::Skip(value) => value.lint(),
+            OptionKind::Sse(value) => value.lint(),
+            OptionKind::SseDuration(value) => {
+                lint_duration_option(value, DurationUnit::MilliSecond)
+            }
+            OptionKind::SseStop(value) => value.lint(),
+            OptionKind::SseStrict(value) => value.lint(),
             OptionKind::TlsMax(value) => value.lint(),
             OptionKind::TlsMin(value) => value.lint(),
             OptionKind::UnixSocket(value) => value.lint(),
@@ -539,6 +545,10 @@ impl Lint for Query {
                 s.push_str(&expr.lint());
             }
             QueryValue::Jsonpath { expr, .. } => {
+                s.push(' ');
+                s.push_str(&expr.lint());
+            }
+            QueryValue::Sse { expr, .. } => {
                 s.push(' ');
                 s.push_str(&expr.lint());
             }
@@ -963,5 +973,38 @@ bar: baz
 HTTP 200
 "#
         );
+    }
+
+    #[test]
+    fn test_lint_sse_options_and_query() {
+        let src = r#"GET https://foo.com/events
+[Options]
+sse : true
+sse-duration : 500
+sse-stop : "$[?@.event == 'done']"
+sse-strict : true
+HTTP 200
+[Asserts]
+sse  "$[0].data"  == "ok"
+"#;
+        let file = parser::parse_hurl_file(src).unwrap();
+        let linted = lint_hurl_file(&file);
+        assert_eq!(
+            linted,
+            r#"GET https://foo.com/events
+[Options]
+sse: true
+sse-duration: 500ms
+sse-stop: "$[?@.event == 'done']"
+sse-strict: true
+HTTP 200
+[Asserts]
+sse "$[0].data" == "ok"
+"#
+        );
+        // Also verify JSON export succeeds for SSE options and query.
+        let json = crate::format::format_json(&file);
+        assert!(json.contains("\"sse-duration\""));
+        assert!(json.contains("\"type\":\"sse\""));
     }
 }

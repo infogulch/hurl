@@ -79,6 +79,10 @@ const HURL_PROXY_HEADER: &str = "HURL_PROXY_HEADER";
 const HURL_RETRY: &str = "HURL_RETRY";
 const HURL_RETRY_INTERVAL: &str = "HURL_RETRY_INTERVAL";
 const HURL_SECRET_PREFIX: &str = "HURL_SECRET_";
+const HURL_SSE: &str = "HURL_SSE";
+const HURL_SSE_DURATION: &str = "HURL_SSE_DURATION";
+const HURL_SSE_STOP: &str = "HURL_SSE_STOP";
+const HURL_SSE_STRICT: &str = "HURL_SSE_STRICT";
 const HURL_TEST: &str = "HURL_TEST";
 const HURL_TLS_MAX: &str = "HURL_TLS_MAX";
 const HURL_TLS_MIN: &str = "HURL_TLS_MIN";
@@ -309,6 +313,28 @@ impl EnvVars {
         self.hurl_env_vars
             .get(HURL_RETRY_INTERVAL)
             .map(|v| v.as_str())
+    }
+
+    /// Returns the env var for enabling SSE streaming mode.
+    pub fn sse(&self) -> Option<bool> {
+        self.get_bool(HURL_SSE)
+    }
+
+    /// Returns the env var for SSE duration stop condition.
+    pub fn sse_duration(&self) -> Option<&str> {
+        self.hurl_env_vars
+            .get(HURL_SSE_DURATION)
+            .map(|v| v.as_str())
+    }
+
+    /// Returns the env var for SSE JSONPath stop condition.
+    pub fn sse_stop(&self) -> Option<&str> {
+        self.hurl_env_vars.get(HURL_SSE_STOP).map(|v| v.as_str())
+    }
+
+    /// Returns the env var for enabling strict SSE validation.
+    pub fn sse_strict(&self) -> Option<bool> {
+        self.get_bool(HURL_SSE_STRICT)
     }
 
     /// Returns the map of Hurl secrets injected by environment variables.
@@ -729,6 +755,33 @@ fn test(env_vars: &EnvVars, default_value: bool) -> bool {
     env_vars.test().unwrap_or(default_value)
 }
 
+fn sse(env_vars: &EnvVars, default_value: BoolOpt) -> BoolOpt {
+    match env_vars.sse() {
+        Some(v) => BoolOpt::Set(v),
+        None => default_value,
+    }
+}
+
+fn sse_duration(
+    env_vars: &EnvVars,
+    default_value: Option<Duration>,
+) -> Result<Option<Duration>, CliOptionsError> {
+    match env_vars.sse_duration() {
+        Some(s) => duration::duration_from_str(s, DurationUnit::Second)
+            .map(Some)
+            .map_err(|e| err_from_cli_err(e, HURL_SSE_DURATION)),
+        None => Ok(default_value),
+    }
+}
+
+fn sse_stop(env_vars: &EnvVars, default_value: Option<String>) -> Option<String> {
+    env_vars.sse_stop().map(|s| s.to_string()).or(default_value)
+}
+
+fn sse_strict(env_vars: &EnvVars, default_value: bool) -> bool {
+    env_vars.sse_strict().unwrap_or(default_value)
+}
+
 fn timeout(env_vars: &EnvVars, default_value: Duration) -> Result<Duration, CliOptionsError> {
     match env_vars.max_time() {
         Some(max_time) => duration::duration_from_str(max_time, DurationUnit::Second)
@@ -826,6 +879,10 @@ pub fn parse_env_vars(
     let retry = retry(env_vars, default_options.retry)?;
     let retry_interval = retry_interval(env_vars, default_options.retry_interval)?;
     let secrets = secrets(env_vars, default_options.secrets)?;
+    let sse = sse(env_vars, default_options.sse);
+    let sse_duration = sse_duration(env_vars, default_options.sse_duration)?;
+    let sse_stop = sse_stop(env_vars, default_options.sse_stop);
+    let sse_strict = sse_strict(env_vars, default_options.sse_strict);
     let timeout = timeout(env_vars, default_options.timeout)?;
     let tls_max = tls_max(env_vars, default_options.tls_max)?;
     let tls_min = tls_min(env_vars, default_options.tls_min)?;
@@ -866,6 +923,10 @@ pub fn parse_env_vars(
         retry,
         retry_interval,
         secrets,
+        sse,
+        sse_duration,
+        sse_stop,
+        sse_strict,
         test,
         timeout,
         tls_max,
@@ -1104,5 +1165,33 @@ mod tests {
         assert_eq!(updated_options.secrets["secret1"], "SECRET1".to_string(),);
         assert_eq!(updated_options.secrets["secret2"], "SECRET2".to_string(),);
         assert_eq!(updated_options.secrets["secret3"], "SECRET3".to_string(),);
+    }
+
+    #[test]
+    fn test_sse_env_vars() {
+        let env_vars = EnvVars::new(HashMap::from([
+            ("HURL_SSE_DURATION".to_string(), "500ms".to_string()),
+            (
+                "HURL_SSE_STOP".to_string(),
+                "$[?@.event == 'done']".to_string(),
+            ),
+            ("HURL_SSE_STRICT".to_string(), "true".to_string()),
+        ]));
+        let options = parse_env_vars(&env_vars, CliOptions::default()).unwrap();
+        assert_eq!(options.sse, super::BoolOpt::Auto);
+        assert_eq!(
+            options.sse_duration,
+            Some(std::time::Duration::from_millis(500))
+        );
+        assert_eq!(options.sse_stop.as_deref(), Some("$[?@.event == 'done']"));
+        assert!(options.sse_strict);
+
+        // Explicit HURL_SSE=false overrides implied SSE.
+        let env_vars_off = EnvVars::new(HashMap::from([(
+            "HURL_SSE".to_string(),
+            "false".to_string(),
+        )]));
+        let options_off = parse_env_vars(&env_vars_off, options).unwrap();
+        assert_eq!(options_off.sse, super::BoolOpt::Set(false));
     }
 }

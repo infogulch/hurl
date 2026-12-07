@@ -1,0 +1,12 @@
+name: sse
+long: sse
+help: Enable Server-Sent Events (SSE) streaming mode
+help_heading: HTTP options
+config_file: true
+env_var: HURL_SSE
+---
+Enable Server-Sent Events (SSE) streaming mode.
+
+Adds `Accept: text/event-stream` unless an `Accept` header is already set, parses SSE frames incrementally, and streams raw chunks to standard output as they arrive when outputting to stdout. Incremental early-stop and live streaming require an uncompressed, non-redirect response with `Content-Type: text/event-stream`.
+
+See also [`--sse-duration`](#sse-duration), [`--sse-stop`](#sse-stop), and [`--sse-strict`](#sse-strict).

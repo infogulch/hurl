@@ -27,6 +27,8 @@ pub struct BodyCache {
     xml: Option<xpath::Document>,
     /// The parsed JSON body
     json: Option<serde_json::Value>,
+    /// The parsed SSE events as a JSON array
+    sse: Option<serde_json::Value>,
 }
 
 impl BodyCache {
@@ -53,6 +55,16 @@ impl BodyCache {
     /// Caches a parsed JSON.
     pub fn set_json(&mut self, json: serde_json::Value) {
         self.json = Some(json);
+    }
+
+    /// Returns a reference to cached SSE events.
+    pub fn sse(&self) -> Option<&serde_json::Value> {
+        self.sse.as_ref()
+    }
+
+    /// Caches parsed SSE events.
+    pub fn set_sse(&mut self, sse: serde_json::Value) {
+        self.sse = Some(sse);
     }
 }
 
